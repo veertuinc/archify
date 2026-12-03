@@ -2,27 +2,62 @@
 
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { testRunnerOptions } from './test-runner-options.mjs';
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const skillRoot = path.join(repoRoot, 'archify');
-const testRoot = path.join(skillRoot, 'test');
+const testRoot = path.join(repoRoot, 'test');
 const testFiles = fs.readdirSync(testRoot)
   .filter((entry) => entry.endsWith('.test.mjs'))
   .sort()
   .map((entry) => path.join('test', entry));
 
-const [major, minor] = process.versions.node.split('.').map(Number);
-const supportsConcurrencyFlag = major > 18 || (major === 18 && minor >= 19);
-const args = ['--test'];
-if (supportsConcurrencyFlag) args.push('--test-concurrency=2');
-args.push(...testFiles);
+// These suites repeatedly dominated hosted Node 22 runs. This is a scheduling
+// hint only: discovery still supplies every file, including new suites.
+const shardFirst = new Set([
+  'architecture-delta', 'cli-delivery-lock', 'cli', 'dataflow-automatic-layout',
+  'i18n', 'output-path', 'repository-evidence-types', 'story',
+].map(name => path.join('test', `${name}.test.mjs`)));
 
-const result = spawnSync(process.execPath, args, {
-  cwd: skillRoot,
-  stdio: 'inherit',
-});
+let options;
+try {
+  // Node-only files benefit from independent CPU slots. Keep Chrome's lower
+  // ceiling when a full run explicitly enables browser cases.
+  const parallelism = os.availableParallelism?.() ?? os.cpus().length;
+  const defaultConcurrency = process.env.ARCHIFY_CHROME ? 2 : Math.max(1, Math.min(4, parallelism));
+  options = testRunnerOptions(process.argv.slice(2), {
+    repoRoot, testFiles, allowRequireFiles: true, defaultConcurrency, allowShards: true, shardFirst,
+  });
+} catch (error) {
+  console.error(error.message);
+  process.exit(1);
+}
+if (options.list) {
+  console.log(options.files.join('\n'));
+  process.exit(0);
+}
+console.error(`Repository tests: ${options.files.length} files, concurrency ${options.concurrency}${options.shard ? `, shard ${options.shard.index}/${options.shard.count}` : ''}`);
+
+// Delivery commands check for updates; keep that state out of the user's cache.
+const updateCache = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'archify-test-update-')));
+let result;
+try {
+  const env = { ...process.env, ARCHIFY_UPDATE_CACHE_DIRECTORY: updateCache };
+  // The CLI subprocesses repeatedly import the same renderer modules. Share
+  // compiled code within this run. V8 coverage needs fresh compilation.
+  if (!env.NODE_V8_COVERAGE && !env.NODE_OPTIONS?.includes('--experimental-test-coverage')) {
+    env.NODE_COMPILE_CACHE ??= path.join(updateCache, 'compile');
+  }
+  result = spawnSync(process.execPath, options.args, {
+    cwd: repoRoot,
+    stdio: 'inherit',
+    env,
+  });
+} finally {
+  fs.rmSync(updateCache, { recursive: true, force: true });
+}
 
 if (result.error) throw result.error;
 if (result.signal) {

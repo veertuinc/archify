@@ -4,14 +4,38 @@ export const DIAGRAM_TYPES = Object.freeze([
   'sequence',
   'dataflow',
   'lifecycle',
+  'erd',
+  'class',
+  'tree',
+  'timeline',
+  'waterfall',
 ]);
 
 export const DIAGRAM_TYPE_LABELS = Object.freeze({
-  architecture: 'Architecture',
-  workflow: 'Workflow',
-  sequence: 'Sequence',
-  dataflow: 'Data flow',
-  lifecycle: 'Lifecycle',
+  en: Object.freeze({
+    architecture: 'Architecture',
+    workflow: 'Workflow',
+    sequence: 'Sequence',
+    dataflow: 'Data flow',
+    lifecycle: 'Lifecycle',
+    erd: 'Entity-relationship',
+    class: 'Class',
+    tree: 'Tree',
+    timeline: 'Timeline',
+    waterfall: 'Waterfall',
+  }),
+  zh: Object.freeze({
+    architecture: '架构图',
+    workflow: '工作流',
+    sequence: '时序图',
+    dataflow: '数据流',
+    lifecycle: '生命周期',
+    erd: '实体关系图',
+    class: '类图',
+    tree: '树图',
+    timeline: '时间线',
+    waterfall: '瀑布图',
+  }),
 });
 
 export function diagramTypeCopyReplacements() {
